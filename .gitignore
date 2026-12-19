@@ -1,0 +1,12 @@
+node_modules
+dist
+.open-next
+.wrangler
+.env
+.env.local
+.dev.vars
+*.vars
+.dev.vars*
+!.dev.vars.example
+package-lock.json
+.edgeone

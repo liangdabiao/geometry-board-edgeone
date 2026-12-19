@@ -1,0 +1,37 @@
+{
+  "name": "geometry-board-edgeone",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AI 几何画板 SaaS — EdgeOne Makers 原生版(SPA + 云函数 + 内置 PostgreSQL)",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ai-sdk/openai": "^4.0.0",
+    "@edgeone/makers-pg": "^0.0.2",
+    "ai": "^7.1.15",
+    "clsx": "^2.1.1",
+    "katex": "^0.16.11",
+    "lucide-react": "^0.438.0",
+    "marked": "^12.0.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.3"
+  },
+  "devDependencies": {
+    "@types/katex": "^0.16.8",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^4.3.0",
+    "autoprefixer": "^10.4.19",
+    "postcss": "^8.4.38",
+    "tailwindcss": "^3.4.1",
+    "typescript": "^5",
+    "vite": "^6.4.2"
+  }
+}
