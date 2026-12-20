@@ -33,7 +33,7 @@ export function LoginCard({ githubEnabled, turnstileSiteKey }: LoginCardProps) {
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify(body),
 		});
-		const data = (await res.json().catch(() => ({}))) as { error?: string };
+		const data = (await res.json().catch(() => ({}))) as { error?: string; verified?: boolean };
 		return { ok: res.ok, data };
 	}
 
@@ -66,6 +66,12 @@ export function LoginCard({ githubEnabled, turnstileSiteKey }: LoginCardProps) {
 					setError(data.error ?? "注册失败");
 					setPending(false);
 					if (turnstileSiteKey) setTsReset((n) => n + 1);
+					return;
+				}
+				// 验证码关闭:服务端已建号 + 签发会话 cookie,直接进入画板
+				if (data.verified) {
+					await refresh();
+					window.location.hash = "#/draw";
 					return;
 				}
 				setRegEmail(base.email);

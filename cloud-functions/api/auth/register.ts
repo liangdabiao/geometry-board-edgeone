@@ -4,9 +4,17 @@ import { json, readJson, str } from "../_shared/http";
 import { verifyTurnstile } from "../_shared/turnstile";
 import { sendCode } from "../_shared/verification";
 import { hashPassword } from "../_shared/password";
+import { signJwt } from "../_shared/jwt";
+import { grantOnce } from "../_shared/points";
 
 function pg(env: Record<string, unknown>): Client {
 	return createClient(String(env.PG_URL), String(env.PG_SECRET_KEY));
+}
+
+// 邮箱验证码总开关:仅当 REQUIRE_EMAIL_VERIFICATION=true 时强制验证。
+// 邮件服务未就绪(如 Resend 域名未通过)期间保持关闭,注册即视为已验证并直接登录。
+function verificationRequired(env: Record<string, unknown>): boolean {
+	return String(env.REQUIRE_EMAIL_VERIFICATION ?? "") === "true";
 }
 
 export async function onRequestPost(context: {
@@ -30,8 +38,50 @@ export async function onRequestPost(context: {
 	const existing = await db.from("users").select("id, email_verified").eq("email", email).limit(1);
 	const row = (existing.data as Array<{ id: string; email_verified: string | null }> | null)?.[0];
 
+	const jwtSecret = String(env.JWT_SECRET ?? "");
+	if (verificationRequired(env) && !jwtSecret) {
+		return json({ error: "服务端未配置 JWT_SECRET" }, 500);
+	}
+
+	// 开关关闭:注册即视为已验证,建号 + 注册奖励 + 直接签发 JWT 登录
+	if (!verificationRequired(env)) {
+		if (row) {
+			return json({ error: "该邮箱已被注册,请直接登录" }, 409);
+		}
+		const passwordHash = await hashPassword(password);
+		const ins = await db
+			.from("users")
+			.insert({ name, email, password_hash: passwordHash, email_verified: new Date().toISOString() })
+			.select("id, name, role");
+		if (ins.error) return json({ error: "注册失败:" + ins.error.message }, 500);
+		const user = (ins.data as Array<{ id: string; name: string | null; role: string }> | null)?.[0];
+		if (!user) return json({ error: "注册失败" }, 500);
+
+		try {
+			await grantOnce(env, user.id, "register_bonus");
+		} catch (e) {
+			console.error("register bonus failed:", e);
+		}
+
+		const token = await signJwt(jwtSecret, {
+			sub: user.id,
+			email,
+			name: user.name ?? "",
+			role: user.role ?? "user",
+		});
+		return json(
+			{ ok: true, email, verified: true },
+			{
+				headers: {
+					"set-cookie": `gb_token=${encodeURIComponent(
+						token,
+					)}; HttpOnly; Secure; SameSite=Lax; Max-Age=604800; Path=/`,
+				},
+			},
+		);
+	}
+
 	if (row) {
-		if (row.email_verified) return json({ error: "该邮箱已被注册,请直接登录" }, 409);
 		// 未验证的同邮箱账号:覆盖资料与密码,重走验证
 		const passwordHash = await hashPassword(password);
 		await db.from("users").update({ name, password_hash: passwordHash }).eq("id", row.id);

@@ -35,7 +35,7 @@ function aiConfig(env: Record<string, unknown>): {
 	}
 	return {
 		baseURL: String(env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com/v1"),
-		model: String(env.DEEPSEEK_MODEL ?? "deepseek-flash"),
+		model: String(env.DEEPSEEK_MODEL ?? "deepseek-chat"), // 官方 API 无 deepseek-flash(那是 EdgeOne 别名)
 		key: String(env.DEEPSEEK_API_KEY ?? ""),
 	};
 }

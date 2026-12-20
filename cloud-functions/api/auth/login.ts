@@ -44,7 +44,8 @@ export async function onRequestPost(context: {
 	if (!user || !user.password_hash) return json({ error: "邮箱或密码不正确" }, 401);
 	const ok = await verifyPassword(password, user.password_hash);
 	if (!ok) return json({ error: "邮箱或密码不正确" }, 401);
-	if (!user.email_verified) {
+	// 验证开关关闭时不拦截(存量未验证账号也可正常登录)
+	if (!user.email_verified && String(env.REQUIRE_EMAIL_VERIFICATION ?? "") === "true") {
 		return json({ error: "邮箱尚未验证,请回到注册流程完成验证码校验" }, 403);
 	}
 

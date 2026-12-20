@@ -68,7 +68,10 @@ DECLARE v int;
 BEGIN
   INSERT INTO points_ledger (user_id, amount, reason, day, description)
   VALUES (p_user, p_amount, p_reason, CURRENT_DATE, p_desc)
-  ON CONFLICT (user_id, reason, day) DO NOTHING
+  -- points_earn_unique 是部分唯一索引(WHERE reason IN ...),PG 要求
+  -- conflict target 带上相同谓词才能匹配,否则报
+  -- "no unique or exclusion constraint matching the ON CONFLICT specification"
+  ON CONFLICT (user_id, reason, day) WHERE reason IN ('register_bonus', 'daily_login') DO NOTHING
   RETURNING amount INTO v;
   IF v IS NULL THEN RETURN 0; END IF;
   RETURN p_amount;
