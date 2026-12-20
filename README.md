@@ -436,7 +436,7 @@ D1 是 Cloudflare 专属,EdgeOne 上无法使用。本项目使用 EdgeOne 内�
 最常见原因:PostgreSQL 未绑定到项目(检查 `makers db bindings`)或表未创建(执行 `database/schema.sql`)。
 
 **Q:如何切模型?**
-修改 EdgeOne 环境变量 `DEEPSEEK_MODEL`(如换为 `deepseek-chat` 省积分)或 `MAKERS_MODELS_KEY`(切 EdgeOne Makers 网关,50 万 token/月免费)。
+修改 EdgeOne 环境变量 `DEEPSEEK_MODEL`(官方 API 固定用 `deepseek-flash`,它与网关 `@makers/deepseek-v4-flash` 是同一模型;**不要用 `deepseek-chat`**——那是关闭推理的旧别名)或 `MAKERS_MODELS_KEY`(切 EdgeOne Makers 网关,50 万 token/月免费)。
 
 ---
 

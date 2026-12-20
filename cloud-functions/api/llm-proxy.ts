@@ -35,7 +35,9 @@ function aiConfig(env: Record<string, unknown>): {
 	}
 	return {
 		baseURL: String(env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com/v1"),
-		model: String(env.DEEPSEEK_MODEL ?? "deepseek-chat"), // 官方 API 无 deepseek-flash(那是 EdgeOne 别名)
+		// 官方 API 模型名必须是 deepseek-flash(与网关 @makers/deepseek-v4-flash 是同一模型)。
+		// deepseek-chat 是"关闭推理"的旧别名,绝对不要用(复杂题作图会严重出错)。
+		model: String(env.DEEPSEEK_MODEL ?? "deepseek-flash"),
 		key: String(env.DEEPSEEK_API_KEY ?? ""),
 	};
 }
