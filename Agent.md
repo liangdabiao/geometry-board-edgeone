@@ -150,7 +150,7 @@ makers db sql makers-xxxx -f database/schema.sql
 
 ## 上线记录(2026-12-21 EdgeOne SaaS 版)
 
-- **线上**:https://geogebra-webchat.liangdabiao.com(项目 `geogebra-webchat` / `makers-mftltnphgbzi`),部署 `dpztg4gbji0m`(之前:`dpnhtmho7kb3` 验证码 / `dpnygrdsttmt` OAuth / `dp1w9314sdss` 官方 key / `dporwkcvmtaf` / `dpu9fh5wcng6` 首版)。此前线上是原版 Geogebra-WebChat,本次已切换为 SaaS 版。
+- **线上**:https://geogebra-webchat.liangdabiao.com(项目 `geogebra-webchat` / `makers-mftltnphgbzi`),部署 `dprwawx25i18`(之前:`dpztg4gbji0m` 功能对齐 / `dpnhtmho7kb3` 验证码 / `dpnygrdsttmt` OAuth / `dp1w9314sdss` 官方 key / `dporwkcvmtaf` / `dpu9fh5wcng6` 首版)。此前线上是原版 Geogebra-WebChat,本次已切换为 SaaS 版。
 - **与 CF 版功能对齐(2026-12-21 审计后同步)**:
   - `src/lib/normalize.ts` 同步 CF 版**白名单门禁**(KNOWN_COMMANDS + `normalizeGeoGebraCommandsDetailed`,被拦行回传模型)+ `scripts/test-normalize.mjs` 回归测试(泄漏=[] 误杀=[])。
   - `src/ai-client.ts` 同步 CF 版**逐 step 短请求架构**:`runChatStep`(单步独立短连接,90s 超时 + 最多 3 次重试;round 6 后强制收尾提示;工具结果回传 `objects` 对象清单替代全量 XML;图片仅首步发送)。
@@ -158,7 +158,7 @@ makers db sql makers-xxxx -f database/schema.sql
   - **画板收缩死循环修复**:`syncSize` 加 4px 死区、ResizeObserver 观察父面板、`openGgbBase64` 后强制 `setPerspective("AG")` 并 `syncSize(..., true)`、`#ggb-container` 加 `min-w-0 overflow-hidden`。
   - **Markdown 排版**:`src/styles.css` 补 `.markdown` 排版规则(Tailwind preflight 会重置标题/列表样式),消息正文 div 加 `markdown` class。
   - **管理后台**:4 页签(概览/用户/积分流水/设置);用户列表显示余额(新 RPC `user_balances()`);流水 30 条/页 + 上下页(新 RPC `ledger_count()` + `.range()`);schema.sql 已追加两个 RPC 并整文件重跑验证(19 statements)。
-  - **仍未对齐**:百度统计(CF 用 ID `7ea3df7a5cbb3143fc03b7309ca1fabf` 是 geogebra.348349.xyz 的站点 ID;EdgeOne 域名 geogebra-webchat.liangdabiao.com 需要另一个百度统计站点 ID,待用户提供)。
+  - **百度统计**:已加(2026-12-21,用户提供 EdgeOne 站点 hm ID `a75d201cdae6d60d651642e12d32fd55`)——`index.html` `<head>` 内原样内联官方多行脚本 + 一个 hashchange 监听,SPA 切换 Hash 路由时 `_hmt.push(["_trackPageview", pathname+search+hash])` 补报 PV。**至此与 CF 版功能全部对齐。**
 - **数据库**:`geometry_board`(`makers-0va6zz3u`,ap-guangzhou,免费档 2 库/100MB),绑定别名 `PG`,绑定后运行时自动注入 `PG_URL` / `PG_SECRET_KEY` / `PG_PUBLISHABLE_KEY`。
 - **⚠️ 管理端 SQL 过滤器(实测)**:`makers db sql`(ExecuteDatabaseStatement)前面的过滤器会对部分 SQL 返回 **HTTP 566**(不是 PG 报错),包括:`coalesce(...)`、`CASE WHEN`、聚合 + `INTO`、带子查询的 `json_build_object`、函数体内直接写 `INSERT INTO`、**以及注释里出现这些词本身**。
   - `database/schema.sql` 已按可执行写法改写(聚合/INSERT 放进单行 `EXECUTE '...' USING ...`;NULL 兜底用 `IF b IS NULL THEN b := 0`;统计用 `jsonb_build_object` 拼变量;注释不写被拦词)。**改 schema.sql 后必须整文件跑一遍 `makers db sql makers-0va6zz3u -f database/schema.sql` 验证。**
