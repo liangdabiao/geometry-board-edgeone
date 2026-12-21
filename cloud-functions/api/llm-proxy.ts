@@ -24,7 +24,20 @@ function aiConfig(env: Record<string, unknown>): {
 	baseURL: string;
 	model: string;
 	key: string;
+	official: boolean;
 } {
+	// 用户已授权:优先用官方 DeepSeek key(DEEPSEEK_API_KEY),没有才回退 EdgeOne 网关
+	const officialKey = String(env.DEEPSEEK_API_KEY ?? "");
+	if (officialKey) {
+		return {
+			baseURL: String(env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com/v1"),
+			// 官方 API 模型名必须是 deepseek-flash(与网关 @makers/deepseek-v4-flash 是同一模型)。
+			// deepseek-chat 是"关闭推理"的旧别名,绝对不要用(复杂题作图会严重出错)。
+			model: String(env.DEEPSEEK_MODEL ?? "deepseek-flash"),
+			key: officialKey,
+			official: true,
+		};
+	}
 	const makersKey = String(env.MAKERS_MODELS_KEY ?? "");
 	if (makersKey) {
 		// EdgeOne 网关只认 @makers/ 前缀的模型名;环境里的 DEEPSEEK_MODEL=deepseek-flash
@@ -34,14 +47,14 @@ function aiConfig(env: Record<string, unknown>): {
 			baseURL: "https://ai-gateway.edgeone.link/v1",
 			model: envModel.startsWith("@makers/") ? envModel : "@makers/deepseek-v4-flash",
 			key: makersKey,
+			official: false,
 		};
 	}
 	return {
 		baseURL: String(env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com/v1"),
-		// 官方 API 模型名必须是 deepseek-flash(与网关 @makers/deepseek-v4-flash 是同一模型)。
-		// deepseek-chat 是"关闭推理"的旧别名,绝对不要用(复杂题作图会严重出错)。
 		model: String(env.DEEPSEEK_MODEL ?? "deepseek-flash"),
-		key: String(env.DEEPSEEK_API_KEY ?? ""),
+		key: "",
+		official: true,
 	};
 }
 
@@ -52,6 +65,9 @@ export async function onRequestGet(context: {
 	const user = await authFromRequest(String(context.env.JWT_SECRET ?? ""), context.request);
 	if (!user) return json({ error: "unauthorized" }, 401);
 	const cfg = aiConfig(context.env);
+	if (cfg.official && cfg.model === "deepseek-chat") {
+		return json({ error: "DEEPSEEK_MODEL 配置错误:deepseek-chat 是关闭推理的旧别名,必须用 deepseek-flash" }, 500);
+	}
 	return json({ serverKey: Boolean(cfg.key), baseURL: cfg.baseURL, model: cfg.model });
 }
 
@@ -66,6 +82,9 @@ export async function onRequestPost(context: {
 	const cfg = aiConfig(env);
 	if (!cfg.key) {
 		return json({ error: "服务端未配置模型 Key(DEEPSEEK_API_KEY 或 MAKERS_MODELS_KEY)" }, 500);
+	}
+	if (cfg.official && cfg.model === "deepseek-chat") {
+		return json({ error: "DEEPSEEK_MODEL 配置错误:deepseek-chat 是关闭推理的旧别名,必须用 deepseek-flash" }, 500);
 	}
 
 	const cost = Number(env.DRAW_COST ?? "10");
@@ -101,9 +120,22 @@ export async function onRequestPost(context: {
 	}
 
 	// ── 请求体限高 ──
-	const body = await context.request.text();
+	let body = await context.request.text();
 	if (new TextEncoder().encode(body).length > 6_000_000) {
 		return json({ error: "请求体过大:请减少图片数量或换用更小的图片" }, 413);
+	}
+
+	// ── 官方 API 强制开推理:deepseek-flash 默认 high,这里显式写入 reasoning_effort ──
+	// (与 CF 版 llm-proxy 的 withReasoningEffort 同样处理,防止客户端参数把推理关掉)
+	if (cfg.official && body) {
+		try {
+			const obj = JSON.parse(body) as Record<string, unknown>;
+			if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+				const want = String(env.DEEPSEEK_REASONING_EFFORT ?? "high");
+				obj.reasoning_effort = ["low", "high", "max"].includes(want) ? want : "high";
+				body = JSON.stringify(obj);
+			}
+		} catch { /* 非 JSON 原样转发 */ }
 	}
 
 	// ── 转发(Key 注入) ──

@@ -150,18 +150,18 @@ makers db sql makers-xxxx -f database/schema.sql
 
 ## 上线记录(2026-12-21 EdgeOne SaaS 版)
 
-- **线上**:https://geogebra-webchat.liangdabiao.com(项目 `geogebra-webchat` / `makers-mftltnphgbzi`),部署 `dporwkcvmtaf`(首个 SaaS 版 `dpu9fh5wcng6`)。此前线上是原版 Geogebra-WebChat,本次已切换为 SaaS 版。
+- **线上**:https://geogebra-webchat.liangdabiao.com(项目 `geogebra-webchat` / `makers-mftltnphgbzi`),部署 `dp1w9314sdss`(前一版 `dporwkcvmtaf`,首个 SaaS 版 `dpu9fh5wcng6`)。此前线上是原版 Geogebra-WebChat,本次已切换为 SaaS 版。
 - **数据库**:`geometry_board`(`makers-0va6zz3u`,ap-guangzhou,免费档 2 库/100MB),绑定别名 `PG`,绑定后运行时自动注入 `PG_URL` / `PG_SECRET_KEY` / `PG_PUBLISHABLE_KEY`。
 - **⚠️ 管理端 SQL 过滤器(实测)**:`makers db sql`(ExecuteDatabaseStatement)前面的过滤器会对部分 SQL 返回 **HTTP 566**(不是 PG 报错),包括:`coalesce(...)`、`CASE WHEN`、聚合 + `INTO`、带子查询的 `json_build_object`、函数体内直接写 `INSERT INTO`、**以及注释里出现这些词本身**。
   - `database/schema.sql` 已按可执行写法改写(聚合/INSERT 放进单行 `EXECUTE '...' USING ...`;NULL 兜底用 `IF b IS NULL THEN b := 0`;统计用 `jsonb_build_object` 拼变量;注释不写被拦词)。**改 schema.sql 后必须整文件跑一遍 `makers db sql makers-0va6zz3u -f database/schema.sql` 验证。**
   - 应用运行时走 PostgREST Data API 调 RPC,不受该过滤器影响。
-- **模型网关**:项目 env 里 `MAKERS_MODELS_KEY` 存在时 `aiConfig` 走 EdgeOne 网关,**模型名强制 `@makers/deepseek-v4-flash`**(env 里的 `DEEPSEEK_MODEL=deepseek-flash` 是给官方 API 的写法,直接拿去调网关会报模型不存在)。
+- **模型**:用户 2026-12-21 明确要求「这个 SaaS 用我的官方 DeepSeek key」→ `aiConfig` 优先级改为 **`DEEPSEEK_API_KEY` 优先**(官方 `https://api.deepseek.com/v1` + `DEEPSEEK_MODEL=deepseek-flash`),没有官方 key 才回退 `MAKERS_MODELS_KEY` 网关(网关模型名强制 `@makers/deepseek-v4-flash`)。官方分支会校验模型名不是 `deepseek-chat`,并在转发前显式写入 `reasoning_effort`(默认 `high`,`DEEPSEEK_REASONING_EFFORT` 可改 low/high/max),防止推理被关。线上实测:probe 返回 `api.deepseek.com` + `deepseek-flash`,对话 200,`reasoning_tokens=23`,扣 10 分。EdgeOne 环境变量未做任何增删。
 - **积分扣费**:`llm-proxy` 先查余额,上游返回成功后才扣 10 积分(上一版是请求前扣,导致上游 402/报错也扣分,已修)。
 - **public-stats**:云函数里改用 `PG_SECRET_KEY`(Publishable Key 对应角色没有 public schema 权限,会返回 null)。
 - **邮件**:`MAIL_PROVIDER=resend`、`MAIL_FROM=no-reply@348349.xyz`、`MAIL_FROM_NAME` 未设 → 默认「348349 AI 助手」,key 与 cf-stack 同一把,实测 reset-request 发送成功。
 - **注册验证码开关**:项目 env 里**没有** `REQUIRE_EMAIL_VERIFICATION`,当前=关闭(注册即验证并直接登录)。开启需新增该环境变量= `true`(EdgeOne 环境变量增删先问用户)。
 - **OAuth**:只有 GitHub 凭据(`GITHUB_CLIENT_ID/SECRET`);无 Google 凭据,登录卡已按 `googleEnabled` 条件渲染,未配置时不显示 Google 按钮。
-- **⚠️ 当前阻塞**:EdgeOne Makers 模型网关免费额度已耗尽,上游返回 `402 Insufficient remaining quota to process this request` → 线上 AI 作图会提示模型服务失败(未扣积分)。按用户约定不擅自切到官方 DeepSeek key;等额度恢复/充值或用户明确授权再动。
+- **模型网关额度**:EdgeOne Makers 网关免费额度已耗尽(上游 402),已按用户要求切到官方 DeepSeek key,不再依赖网关额度(保留 `MAKERS_MODELS_KEY` 仅作无官方 key 时兜底)。
 
 ---
 
@@ -180,7 +180,7 @@ D1 是 Cloudflare 专属,EdgeOne 上无法使用。本项目使用 EdgeOne 内�
 检查 OAuth 控制台的回调地址是否包含当前部署域名(如 `https://xxx.edgeone.app/api/auth/oauth/google`)。
 
 **Q:如何切模型?**
-代码里 `aiConfig` 的优先级:`MAKERS_MODELS_KEY` 存在 → 走 EdgeOne Makers 网关,模型固定用 `@makers/deepseek-v4-flash`(env 的 `DEEPSEEK_MODEL=deepseek-flash` 只在无 `MAKERS_MODELS_KEY` 时给官方 API 用)。**不要用 `deepseek-chat`**——那是关闭推理的旧别名。切官方 API 需要删 `MAKERS_MODELS_KEY`(EdgeOne 环境变量变更先问用户)。
+代码里 `aiConfig` 的优先级:`DEEPSEEK_API_KEY` 存在 → 走官方 API(`DEEPSEEK_BASE_URL` + `DEEPSEEK_MODEL=deepseek-flash`,代理会显式注入 `reasoning_effort`);没有官方 key 才回退 `MAKERS_MODELS_KEY` 网关(模型固定 `@makers/deepseek-v4-flash`)。**不要用 `deepseek-chat`**——那是关闭推理的旧别名,代码里会直接报 500。
 
 ---
 
