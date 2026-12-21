@@ -3,7 +3,7 @@
 import { createClient, type Client } from "@edgeone/makers-pg";
 import { json } from "./_shared/http";
 import { authFromRequest } from "./_shared/jwt";
-import { spendPoints } from "./_shared/points";
+import { spendPoints, userBalance } from "./_shared/points";
 
 function pg(env: Record<string, unknown>): Client {
 	return createClient(String(env.PG_URL), String(env.PG_SECRET_KEY));
@@ -27,9 +27,12 @@ function aiConfig(env: Record<string, unknown>): {
 } {
 	const makersKey = String(env.MAKERS_MODELS_KEY ?? "");
 	if (makersKey) {
+		// EdgeOne 网关只认 @makers/ 前缀的模型名;环境里的 DEEPSEEK_MODEL=deepseek-flash
+		// 是给官方 API 用的写法,不能直接拿去调网关。
+		const envModel = String(env.DEEPSEEK_MODEL ?? "");
 		return {
 			baseURL: "https://ai-gateway.edgeone.link/v1",
-			model: String(env.DEEPSEEK_MODEL ?? "@makers/deepseek-v4-flash"),
+			model: envModel.startsWith("@makers/") ? envModel : "@makers/deepseek-v4-flash",
 			key: makersKey,
 		};
 	}
@@ -65,21 +68,15 @@ export async function onRequestPost(context: {
 		return json({ error: "服务端未配置模型 Key(DEEPSEEK_API_KEY 或 MAKERS_MODELS_KEY)" }, 500);
 	}
 
-	// ── 积分扣费(原子 RPC,余额不足 spent=false) ──
-	let balanceAfter: number;
-	try {
-		const r = await spendPoints(env, user.sub, Number(env.DRAW_COST ?? "10"));
-		if (!r.ok) {
-			return json(
-				{ error: `积分不足:本次作图需要 ${Number(env.DRAW_COST ?? "10")} 积分,当前余额 ${r.balance}。每日登录可领取积分。`, code: "insufficient_points" },
-				402,
-			);
-		}
-		balanceAfter = r.balance;
-	} catch (e) {
-		// 积分记账故障不阻断作图
-		console.error("spend points failed:", e);
-		balanceAfter = -1;
+	const cost = Number(env.DRAW_COST ?? "10");
+
+	// ── 余额预检(真正的扣费在上游成功响应后才执行,避免上游报错白扣积分) ──
+	const preBalance = await userBalance(env, user.sub);
+	if (preBalance < cost) {
+		return json(
+			{ error: `积分不足:本次作图需要 ${cost} 积分,当前余额 ${preBalance}。每日登录可领取积分。`, code: "insufficient_points" },
+			402,
+		);
 	}
 
 	// ── 目标校验 ──
@@ -137,10 +134,26 @@ export async function onRequestPost(context: {
 				error: `模型服务返回 ${upstream.status}:${detail || "无详细信息"}`,
 				code: "upstream_error",
 				upstreamStatus: upstream.status,
-				balanceAfter,
 			},
 			upstream.status,
 		);
+	}
+
+	// ── 积分扣费(原子 RPC,上游已接受请求才扣) ──
+	let balanceAfter: number;
+	try {
+		const r = await spendPoints(env, user.sub, cost);
+		if (!r.ok) {
+			return json(
+				{ error: `积分不足:本次作图需要 ${cost} 积分,当前余额 ${r.balance}。每日登录可领取积分。`, code: "insufficient_points" },
+				402,
+			);
+		}
+		balanceAfter = r.balance;
+	} catch (e) {
+		// 积分记账故障不阻断作图
+		console.error("spend points failed:", e);
+		balanceAfter = -1;
 	}
 
 	const resHeaders = new Headers();

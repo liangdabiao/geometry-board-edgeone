@@ -14,16 +14,27 @@ function hashQuery(): Record<string, string> {
 export function DrawPage() {
 	const { me, loading, refresh } = useAuth();
 	const [query, setQuery] = useState<Record<string, string>>({});
-	const [cfg, setCfg] = useState<{ turnstileSiteKey?: string; githubEnabled: boolean }>({
+	const [cfg, setCfg] = useState<{
+		turnstileSiteKey?: string;
+		githubEnabled: boolean;
+		googleEnabled: boolean;
+	}>({
 		turnstileSiteKey: undefined,
 		githubEnabled: false,
+		googleEnabled: false,
 	});
 
 	useEffect(() => {
 		setQuery(hashQuery());
 		fetch("/api/config")
 			.then((r) => r.json())
-			.then((c) => setCfg({ turnstileSiteKey: c.turnstileSiteKey ?? undefined, githubEnabled: Boolean(c.githubEnabled) }))
+			.then((c) =>
+				setCfg({
+					turnstileSiteKey: c.turnstileSiteKey ?? undefined,
+					githubEnabled: Boolean(c.githubEnabled),
+					googleEnabled: Boolean(c.googleEnabled),
+				}),
+			)
 			.catch(() => {});
 	}, []);
 
@@ -40,7 +51,11 @@ export function DrawPage() {
 			<div className="flex min-h-screen flex-col bg-background">
 				<SiteHeader />
 				<main className="flex flex-1 items-center justify-center px-4 py-10">
-					<LoginCard githubEnabled={cfg.githubEnabled} turnstileSiteKey={cfg.turnstileSiteKey} />
+					<LoginCard
+						githubEnabled={cfg.githubEnabled}
+						googleEnabled={cfg.googleEnabled}
+						turnstileSiteKey={cfg.turnstileSiteKey}
+					/>
 				</main>
 			</div>
 		);

@@ -8,13 +8,14 @@ import { Turnstile } from "./turnstile";
 
 type LoginCardProps = {
 	githubEnabled: boolean;
+	googleEnabled?: boolean;
 	turnstileSiteKey?: string;
 };
 
 type Mode = "signin" | "register";
 
 // 登录/注册卡片:OAuth 按钮 + 邮箱密码;注册为两步:表单 → 邮箱验证码 → 登录。
-export function LoginCard({ githubEnabled, turnstileSiteKey }: LoginCardProps) {
+export function LoginCard({ githubEnabled, googleEnabled = false, turnstileSiteKey }: LoginCardProps) {
 	const { refresh } = useAuth();
 	const [mode, setMode] = useState<Mode>("signin");
 	const [pending, setPending] = useState(false);
@@ -158,37 +159,43 @@ export function LoginCard({ githubEnabled, turnstileSiteKey }: LoginCardProps) {
 
 			{!inCodeStep && (
 				<>
-					<div className="mt-6 space-y-2">
-						<a
-							href="/api/auth/oauth/google"
-							className="flex h-10 w-full items-center justify-center rounded-md border border-input bg-background text-sm font-medium shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground"
-						>
-							<svg className="mr-2 h-4 w-4" viewBox="0 0 24 24">
-								<path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1Z" />
-								<path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23Z" />
-								<path fill="#FBBC05" d="M5.84 14.1c-.22-.66-.35-1.36-.35-2.1s.13-1.44.35-2.1V7.06H2.18A10.97 10.97 0 0 0 1 12c0 1.77.43 3.45 1.18 4.94l3.66-2.84Z" />
-								<path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38Z" />
-							</svg>
-							使用 Google 登录
-						</a>
-						{githubEnabled && (
-							<a
-								href="/api/auth/oauth/github"
-								className="flex h-10 w-full items-center justify-center rounded-md border border-input bg-background text-sm font-medium shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground"
-							>
-								<svg className="mr-2 h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-									<path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.26.8-.58v-2.04c-3.34.73-4.04-1.6-4.04-1.6-.55-1.4-1.34-1.77-1.34-1.77-1.1-.75.08-.73.08-.73 1.2.08 1.85 1.24 1.85 1.24 1.08 1.85 2.83 1.31 3.52 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.3-.54-1.52.11-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.65 1.66.24 2.88.12 3.18.77.84 1.23 1.9 1.23 3.22 0 4.61-2.8 5.63-5.48 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.2.7.82.58A12 12 0 0 0 12 .3Z" />
-								</svg>
-								使用 GitHub 登录
-							</a>
-						)}
-					</div>
+					{(googleEnabled || githubEnabled) && (
+						<div className="mt-6 space-y-2">
+							{googleEnabled && (
+								<a
+									href="/api/auth/oauth/google"
+									className="flex h-10 w-full items-center justify-center rounded-md border border-input bg-background text-sm font-medium shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground"
+								>
+									<svg className="mr-2 h-4 w-4" viewBox="0 0 24 24">
+										<path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1Z" />
+										<path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23Z" />
+										<path fill="#FBBC05" d="M5.84 14.1c-.22-.66-.35-1.36-.35-2.1s.13-1.44.35-2.1V7.06H2.18A10.97 10.97 0 0 0 1 12c0 1.77.43 3.45 1.18 4.94l3.66-2.84Z" />
+										<path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38Z" />
+									</svg>
+									使用 Google 登录
+								</a>
+							)}
+							{githubEnabled && (
+								<a
+									href="/api/auth/oauth/github"
+									className="flex h-10 w-full items-center justify-center rounded-md border border-input bg-background text-sm font-medium shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground"
+								>
+									<svg className="mr-2 h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+										<path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.26.8-.58v-2.04c-3.34.73-4.04-1.6-4.04-1.6-.55-1.4-1.34-1.77-1.34-1.77-1.1-.75.08-.73.08-.73 1.2.08 1.85 1.24 1.85 1.24 1.08 1.85 2.83 1.31 3.52 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.3-.54-1.52.11-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.65 1.66.24 2.88.12 3.18.77.84 1.23 1.9 1.23 3.22 0 4.61-2.8 5.63-5.48 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.2.7.82.58A12 12 0 0 0 12 .3Z" />
+									</svg>
+									使用 GitHub 登录
+								</a>
+							)}
+						</div>
+					)}
 
-					<div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
-						<span className="h-px flex-1 bg-border" />
-						或使用邮箱{mode === "signin" ? "登录" : "注册"}
-						<span className="h-px flex-1 bg-border" />
-					</div>
+					{(googleEnabled || githubEnabled) && (
+						<div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
+							<span className="h-px flex-1 bg-border" />
+							或使用邮箱{mode === "signin" ? "登录" : "注册"}
+							<span className="h-px flex-1 bg-border" />
+						</div>
+					)}
 				</>
 			)}
 
