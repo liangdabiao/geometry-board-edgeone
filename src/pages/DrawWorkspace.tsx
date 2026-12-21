@@ -17,7 +17,7 @@ import {
 	type FormEvent,
 	type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { runChat, buildUserContent, stripImageParts } from "@/ai-client";
+import { runChatStep, buildUserContent, stripImageParts } from "@/ai-client";
 import { mountGeoGebra, type GeoGebraController } from "@/geogebra";
 import type { ModelMessage } from "ai";
 import { prepareImage, MAX_IMAGES, type PreparedImage } from "@/lib/image";
@@ -626,41 +626,130 @@ export function DrawWorkspace({
 
 		let acc = "";
 		try {
-			const result = runChat({
-				messages: core,
-				model: serverInfo?.model ?? "",
-				baseURL: serverInfo?.baseURL || undefined,
-				controller: ggb,
+			// 一次发送只扣一次费:先扣费拿到短期票据,工具循环内各 step 凭票据免扣
+			const runRes = await fetch("/api/draw-run", {
+				method: "POST",
+				credentials: "include",
+				headers: { "content-type": "application/json" },
+				body: "{}",
 			});
-			for await (const part of result.fullStream) {
-				if (part.type === "text-delta" && part.text) {
-					acc += part.text;
-					if (waitPhase !== "writing") setWaitPhase("writing");
-					patchMessage(aId, (m) => ({ ...m, content: acc }));
-				} else if (part.type === "tool-call") {
-					setWaitPhase("drawing");
+			const run = (await runRes.json().catch(() => ({}))) as {
+				ticket?: string;
+				balance?: number;
+				error?: string;
+			};
+			if (!runRes.ok || !run.ticket) {
+				const errMsg = run.error ?? "开始作图失败,请重试";
+				if (typeof run.balance === "number") setBalance(run.balance);
+				patchMessage(aId, (m) => ({
+					...m,
+					content: m.content || errMsg,
+					activity: [...m.activity, `⚠ ${errMsg}`],
+					pending: false,
+				}));
+				return;
+			}
+			if (typeof run.balance === "number") setBalance(run.balance);
+
+			// 工具循环:每个 step 是一条独立短连接(90s 超时,失败重试),
+			// 不再依赖一条 SSE 长连接跨全程——长连接会被网络中间设备间歇掐断,
+			// 表现为无限挂起。无工具调用的 step 即最终解释文字,循环结束。
+			const loopMessages: ModelMessage[] = [...core];
+			const MAX_STEPS = 12;
+			const STEP_TIMEOUT_MS = 90_000;
+			for (let step = 0; step < MAX_STEPS; step++) {
+				const stepStartAcc = acc;
+				let stepError: string | null = null;
+				let responseMessages: ModelMessage[] = [];
+
+				for (let attempt = 0; attempt < 3; attempt++) {
+					const ac = new AbortController();
+					const timer = window.setTimeout(() => ac.abort(), STEP_TIMEOUT_MS);
+					stepError = null;
+					responseMessages = [];
+					if (attempt > 0) {
+						// 退避后重试:新请求可能落到不同节点,避开故障路径
+						await new Promise((r) => setTimeout(r, 1500 * attempt));
+						acc = stepStartAcc;
+						patchMessage(aId, (m) => ({
+							...m,
+							content: acc,
+							activity: [...m.activity, "⚠ 本步网络中断,自动重试…"],
+						}));
+					}
+					try {
+						// 图片只在第一步发送,后续 step 用文字占位替代
+						const stepMessages = step === 0 ? loopMessages : stripImageParts(loopMessages);
+						const stepResult = runChatStep({
+							messages: stepMessages,
+							model: serverInfo?.model ?? "",
+							baseURL: serverInfo?.baseURL || undefined,
+							runTicket: run.ticket,
+							controller: ggb,
+							signal: ac.signal,
+						});
+						for await (const part of stepResult.fullStream) {
+							if (part.type === "text-delta" && part.text) {
+								acc += part.text;
+								if (waitPhase !== "writing") setWaitPhase("writing");
+								patchMessage(aId, (m) => ({ ...m, content: acc }));
+							} else if (part.type === "tool-call") {
+								setWaitPhase("drawing");
+								patchMessage(aId, (m) => ({
+									...m,
+									activity: [...m.activity, `调用工具 ${part.toolName}`],
+								}));
+							} else if (part.type === "tool-result") {
+								patchMessage(aId, (m) => ({
+									...m,
+									activity: [...m.activity, "✓ 已写入画板"],
+								}));
+							} else if (part.type === "error") {
+								stepError = (part as { error?: { message?: string } }).error?.message ?? "未知错误";
+							}
+						}
+						responseMessages = ((await stepResult.response).messages ?? []) as ModelMessage[];
+					} catch (e) {
+						stepError = (e as Error).message || String(e);
+					} finally {
+						window.clearTimeout(timer);
+					}
+					if (!stepError) break;
+				}
+
+				if (stepError) {
+					acc = stepStartAcc;
+					const isTimeout = /abort|timeout|timed out/i.test(stepError);
+					const msg = isTimeout
+						? `第 ${step + 1} 步超时,已自动重试仍失败——画板保留已绘制内容,请稍后重发`
+						: `生成中断:${stepError}`;
 					patchMessage(aId, (m) => ({
 						...m,
-						activity: [...m.activity, `调用工具 ${part.toolName}`],
+						content: m.content || "生成中断,画板保留已绘制内容。",
+						activity: [...m.activity, `⚠ ${msg}`],
+						pending: false,
 					}));
-				} else if (part.type === "tool-result") {
-					patchMessage(aId, (m) => ({
-						...m,
-						activity: [...m.activity, "✓ 已写入画板"],
-					}));
-				} else if (part.type === "error") {
-					const msg = (part as { error?: { message?: string } }).error?.message ?? "未知错误";
-					patchMessage(aId, (m) => ({ ...m, activity: [...m.activity, `⚠ ${msg}`] }));
-					if (/积分不足/.test(msg)) setBalance((b) => b);
+					break;
+				}
+
+				// 无工具调用 → 本步为最终解释文字,循环结束
+				const hasTool = responseMessages.some((m) => m.role === "tool");
+				loopMessages.push(...responseMessages);
+				if (!hasTool) break;
+				// 预算过半强制收尾:开放证明题模型会反复重画,把解释文字挤掉
+				if (step >= 6) {
+					loopMessages.push({
+						role: "user",
+						content: "画板构造已基本完成,不要再调用任何工具。请现在直接输出最终简短中文解释(几何关系与证明思路)。",
+					});
 				}
 			}
+
 			if (!acc.trim()) acc = "(已完成作图)";
 			patchMessage(aId, (m) => ({ ...m, content: acc, pending: false }));
 			setCoreMessages([...core, { role: "assistant", content: acc }]);
-			// AI 作图完成 → 立即自动保存画板
+			// AI 作图完成 → 立即自动保存画板(计费已在 /api/draw-run 完成)
 			triggerSaveAfterAi();
-			// 每次发送消耗积分,用服务端余额校正本地显示
-			setBalance((b) => Math.max(0, b - 10));
 		} catch (e) {
 			const msg = (e as Error).message ?? String(e);
 			patchMessage(aId, (m) => ({
@@ -794,7 +883,9 @@ export function DrawWorkspace({
 						</div>
 					)}
 					<input ref={ggbFileRef} type="file" accept=".ggb" className="hidden" onChange={onGgbFile} />
-					<div id="ggb-container" className="min-h-0 flex-1" />
+					{/* min-w-0+overflow-hidden:GeoGebra 内部固定像素布局不得反向撑大容器,
+					    否则 ResizeObserver→setSize→内部重排→容器再变 形成收缩死循环 */}
+					<div id="ggb-container" className="min-h-0 min-w-0 flex-1 overflow-hidden" />
 				</section>
 
 				{/* 分隔条 */}
@@ -874,7 +965,7 @@ export function DrawWorkspace({
 											}`}
 										>
 											<div
-												className="[&_.katex-display]:my-3 [&_.katex]:text-[0.95em] [&_p]:my-2 [&_pre]:overflow-x-auto [&_pre]:bg-muted/60 [&_pre]:p-2"
+												className="markdown [&_.katex-display]:my-3 [&_.katex]:text-[0.95em] [&_p]:my-2 [&_pre]:overflow-x-auto [&_pre]:bg-muted/60 [&_pre]:p-2"
 												dangerouslySetInnerHTML={{
 													__html: marked.parse(renderMath(preprocessMarkdown(m.content))) as string,
 												}}

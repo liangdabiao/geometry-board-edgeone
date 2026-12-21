@@ -13,6 +13,7 @@ type AdminUser = {
 	hasPassword: boolean;
 	provider: string;
 	todayDraws: number;
+	balance: number;
 };
 type LedgerRow = {
 	id: number;
@@ -22,6 +23,15 @@ type LedgerRow = {
 	created_at?: string;
 	user?: { name: string | null; email: string | null } | null;
 };
+
+type TabKey = "overview" | "users" | "ledger" | "settings";
+const TABS: { key: TabKey; label: string }[] = [
+	{ key: "overview", label: "概览" },
+	{ key: "users", label: "用户" },
+	{ key: "ledger", label: "积分流水" },
+	{ key: "settings", label: "设置" },
+];
+const LEDGER_PAGE_SIZE = 30;
 
 const reasonLabels: Record<string, string> = {
 	register_bonus: "注册奖励",
@@ -34,29 +44,43 @@ export function AdminPage() {
 	const { me, loading } = useAuth();
 	const isAdmin = me?.role === "admin";
 
+	const [tab, setTab] = useState<TabKey>("overview");
 	const [stats, setStats] = useState<Stats>({});
 	const [users, setUsers] = useState<AdminUser[]>([]);
 	const [ledger, setLedger] = useState<LedgerRow[]>([]);
+	const [ledgerPage, setLedgerPage] = useState(1);
+	const [ledgerTotal, setLedgerTotal] = useState(0);
 	const [config, setConfig] = useState<{ register_bonus: number; daily_login: number }>({
 		register_bonus: 100,
 		daily_login: 10,
 	});
 
-	const load = useCallback(async () => {
-		for (const action of ["stats", "users", "ledger", "config"]) {
+	const loadCore = useCallback(async () => {
+		for (const action of ["stats", "users", "config"]) {
 			const res = await fetch(`/api/admin?action=${action}`, { credentials: "include" });
 			if (!res.ok) continue;
 			const data = await res.json();
 			if (action === "stats") setStats(data.stats ?? {});
 			if (action === "users") setUsers(data.users ?? []);
-			if (action === "ledger") setLedger(data.ledger ?? []);
-			if (action === "config") setConfig(data.config ?? config);
+			if (action === "config") setConfig(data.config ?? { register_bonus: 100, daily_login: 10 });
 		}
 	}, []);
 
+	const loadLedger = useCallback(async (page: number) => {
+		const res = await fetch(`/api/admin?action=ledger&page=${page}`, { credentials: "include" });
+		if (!res.ok) return;
+		const data = await res.json();
+		setLedger(data.ledger ?? []);
+		setLedgerTotal(Number(data.total ?? 0));
+	}, []);
+
 	useEffect(() => {
-		if (isAdmin) void load();
-	}, [isAdmin, load]);
+		if (isAdmin) void loadCore();
+	}, [isAdmin, loadCore]);
+
+	useEffect(() => {
+		if (isAdmin && tab === "ledger") void loadLedger(ledgerPage);
+	}, [isAdmin, tab, ledgerPage, loadLedger]);
 
 	if (loading) {
 		return <div className="flex min-h-screen items-center justify-center bg-background text-muted-foreground">加载中…</div>;
@@ -75,35 +99,98 @@ export function AdminPage() {
 		);
 	}
 
+	const totalPages = Math.max(1, Math.ceil(ledgerTotal / LEDGER_PAGE_SIZE));
+
 	return (
 		<div className="flex min-h-screen flex-col bg-background">
 			<SiteHeader />
-			<main className="mx-auto w-full max-w-5xl flex-1 px-4 py-10">
-				<h1 className="text-2xl font-bold tracking-tight">管理后台</h1>
-				<p className="mt-1 text-sm text-muted-foreground">
-					数据实时来自 EdgeOne Makers PostgreSQL · 按 UTC 日期统计
-				</p>
-
-				<div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
-					{[
-						["注册用户", stats.totalUsers ?? 0],
-						["今日作图次数", stats.todaySpends ?? 0],
-						["今日活跃用户", stats.todayActiveUsers ?? 0],
-					].map(([label, value]) => (
-						<div key={String(label)} className="rounded-xl border border-border/60 bg-card p-5 text-center">
-							<div className="text-3xl font-bold">{value}</div>
-							<div className="mt-1 text-sm text-muted-foreground">{label}</div>
-						</div>
-					))}
+			<main className="mx-auto w-full max-w-6xl flex-1 px-4 py-10">
+				<div className="flex flex-wrap items-end justify-between gap-3">
+					<div>
+						<h1 className="text-2xl font-bold tracking-tight">管理后台</h1>
+						<p className="mt-1 text-sm text-muted-foreground">
+							数据实时来自 EdgeOne Makers PostgreSQL · 按 UTC 日期统计
+						</p>
+					</div>
+					<nav className="flex gap-1 rounded-lg border border-border/60 bg-card p-1">
+						{TABS.map((t) => (
+							<button
+								key={t.key}
+								type="button"
+								onClick={() => {
+									setTab(t.key);
+									if (t.key === "ledger") void loadLedger(ledgerPage);
+								}}
+								className={`rounded-md px-4 py-1.5 text-sm transition-colors ${
+									tab === t.key
+										? "bg-gradient-to-r from-indigo-500 via-violet-500 to-fuchsia-500 font-medium text-white"
+										: "text-muted-foreground hover:bg-muted hover:text-foreground"
+								}`}
+							>
+								{t.label}
+							</button>
+						))}
+					</nav>
 				</div>
 
-				<div className="mt-8 space-y-6">
-					<ConfigCard initial={config} onSaved={() => void load()} />
-					<AdjustCard onSaved={() => void load()} />
+				{tab === "overview" && (
+					<div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
+						{[
+							["注册用户", stats.totalUsers ?? 0],
+							["今日作图次数", stats.todaySpends ?? 0],
+							["今日活跃用户", stats.todayActiveUsers ?? 0],
+						].map(([label, value]) => (
+							<div key={String(label)} className="rounded-xl border border-border/60 bg-card p-5 text-center">
+								<div className="text-3xl font-bold">{value}</div>
+								<div className="mt-1 text-sm text-muted-foreground">{label}</div>
+							</div>
+						))}
+					</div>
+				)}
 
-					<div className="overflow-x-auto rounded-xl border border-border/60 bg-card">
-						<div className="border-b border-border/60 px-4 py-3 text-sm font-semibold">
-							积分流水(最近 50 条)
+				{tab === "users" && (
+					<div className="mt-8 overflow-x-auto rounded-xl border border-border/60 bg-card">
+						<table className="w-full min-w-[720px] text-left text-sm">
+							<thead className="border-b border-border/60 text-xs text-muted-foreground">
+								<tr>
+									<th className="px-4 py-2.5">用户</th>
+									<th className="px-4 py-2.5">邮箱</th>
+									<th className="px-4 py-2.5">登录方式</th>
+									<th className="px-4 py-2.5">已验证</th>
+									<th className="px-4 py-2.5">余额</th>
+									<th className="px-4 py-2.5">今日作图</th>
+								</tr>
+							</thead>
+							<tbody>
+								{users.map((u) => (
+									<tr key={u.id} className="border-b border-border/40 last:border-0">
+										<td className="px-4 py-2.5">{u.name ?? "—"}</td>
+										<td className="px-4 py-2.5 text-muted-foreground">{u.email ?? "—"}</td>
+										<td className="px-4 py-2.5">
+											<span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">{u.provider || (u.hasPassword ? "email" : "—")}</span>
+										</td>
+										<td className="px-4 py-2.5">{u.verified ? "✓" : "—"}</td>
+										<td className="px-4 py-2.5 font-bold tabular-nums">{u.balance}</td>
+										<td className="px-4 py-2.5">{u.todayDraws}</td>
+									</tr>
+								))}
+								{users.length === 0 && (
+									<tr>
+										<td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">暂无用户</td>
+									</tr>
+								)}
+							</tbody>
+						</table>
+					</div>
+				)}
+
+				{tab === "ledger" && (
+					<div className="mt-8 overflow-x-auto rounded-xl border border-border/60 bg-card">
+						<div className="flex items-center justify-between border-b border-border/60 px-4 py-3">
+							<span className="text-sm font-semibold">积分流水</span>
+							<span className="text-xs text-muted-foreground">
+								共 {ledgerTotal} 条 · 第 {ledgerPage}/{totalPages} 页
+							</span>
 						</div>
 						<table className="w-full min-w-[640px] text-left text-sm">
 							<thead className="border-b border-border/60 text-xs text-muted-foreground">
@@ -143,48 +230,39 @@ export function AdminPage() {
 								))}
 								{ledger.length === 0 && (
 									<tr>
-										<td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
-											暂无积分流水
-										</td>
+										<td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">暂无积分流水</td>
 									</tr>
 								)}
 							</tbody>
 						</table>
+						<div className="flex items-center justify-end gap-3 border-t border-border/60 px-4 py-3 text-sm">
+							<button
+								type="button"
+								disabled={ledgerPage <= 1}
+								onClick={() => setLedgerPage((p) => Math.max(1, p - 1))}
+								className="rounded-md border border-border/60 px-3 py-1 text-xs disabled:opacity-40"
+							>
+								上一页
+							</button>
+							<span className="text-xs text-muted-foreground">{ledgerPage} / {totalPages}</span>
+							<button
+								type="button"
+								disabled={ledgerPage >= totalPages}
+								onClick={() => setLedgerPage((p) => Math.min(totalPages, p + 1))}
+								className="rounded-md border border-border/60 px-3 py-1 text-xs disabled:opacity-40"
+							>
+								下一页
+							</button>
+						</div>
 					</div>
+				)}
 
-					<div className="overflow-x-auto rounded-xl border border-border/60 bg-card">
-						<div className="border-b border-border/60 px-4 py-3 text-sm font-semibold">用户列表</div>
-						<table className="w-full min-w-[640px] text-left text-sm">
-							<thead className="border-b border-border/60 text-xs text-muted-foreground">
-								<tr>
-									<th className="px-4 py-2.5">用户</th>
-									<th className="px-4 py-2.5">邮箱</th>
-									<th className="px-4 py-2.5">登录方式</th>
-									<th className="px-4 py-2.5">已验证</th>
-									<th className="px-4 py-2.5">今日作图</th>
-								</tr>
-							</thead>
-							<tbody>
-								{users.map((u) => (
-									<tr key={u.id} className="border-b border-border/40 last:border-0">
-										<td className="px-4 py-2.5">{u.name ?? "—"}</td>
-										<td className="px-4 py-2.5 text-muted-foreground">{u.email ?? "—"}</td>
-										<td className="px-4 py-2.5">
-											<span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">{u.provider || (u.hasPassword ? "email" : "—")}</span>
-										</td>
-										<td className="px-4 py-2.5">{u.verified ? "✓" : "—"}</td>
-										<td className="px-4 py-2.5">{u.todayDraws}</td>
-									</tr>
-								))}
-								{users.length === 0 && (
-									<tr>
-										<td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">暂无用户</td>
-									</tr>
-								)}
-							</tbody>
-						</table>
+				{tab === "settings" && (
+					<div className="mt-8 space-y-6">
+						<ConfigCard initial={config} onSaved={() => void loadCore()} />
+						<AdjustCard onSaved={() => void loadCore()} />
 					</div>
-				</div>
+				)}
 			</main>
 		</div>
 	);

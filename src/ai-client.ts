@@ -8,10 +8,10 @@
  * 因为一轮对话最多跑 6 个 step，若每个 step 都重发图片会显著增加请求体与开销，
  * 所以用 prepareStep 只在首步携带图片，后续 step 用文字占位替代。
  */
-import { streamText, tool, jsonSchema, stepCountIs, type ModelMessage, type UserContent } from "ai";
+import { streamText, tool, jsonSchema, type ModelMessage, type UserContent } from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
 import type { GeoGebraController } from "./geogebra";
-import { normalizeGeoGebraCommands } from "./lib/normalize";
+import { normalizeGeoGebraCommandsDetailed } from "./lib/normalize";
 import type { PreparedImage } from "./lib/image";
 
 /**
@@ -70,6 +70,8 @@ const SYSTEM_PROMPT = `你是一名数学几何作图助手。用户会描述数
   CircularSector(M,A,B)   圆心 M 的扇形
 【角 / 平分线】
   Angle(B,A,C)            角 BAC，A 是顶点
+                          注意：Angle(B,A,C) 是从射线 AB 逆时针转到 AC 的角。
+                          三个点按顺时针顺序写才得到内角（<180°）；按逆时针写会得到优角（如 315°）
   Angle(Vector((1,0)),Vector((0,1)))  两向量夹角
   AngleBisector(B,A,C)    角 BAC 的平分线
   AngleBisector(L1,L2)    两直线的平分线
@@ -106,21 +108,33 @@ const SYSTEM_PROMPT = `你是一名数学几何作图助手。用户会描述数
 
 # 解释文字的 LaTeX
 数学公式用 $...$（行内）或 $$...$$（块级），不要用 (...) 或 [...] 代替。
-LaTeX 定界只作用于解释文字，命令本身永远不用 LaTeX。`;
+面积记号禁止用方括号：不要写 [ABC]（渲染器不支持方括号函数），用 $S_{ABC}$ 或写「三角形ABC 的面积」。
+LaTeX 定界只作用于解释文字，命令本身永远不用 LaTeX。
 
-/** 把对大模型供应商的请求改写到本地代理。 */
-const proxyFetch = (input: any, init?: any): Promise<Response> => {
-  const target = typeof input === "string" ? input : (input as Request).url;
-  const headers = new Headers(init?.headers);
-  headers.set("x-target-url", target);
-  try {
-    const host = new URL(target).host;
-    if (host && host !== "api.openai.com") {
-      headers.set("x-custom-hostname", host);
-    }
-  } catch { /* ignore */ }
-  return fetch("/api/llm-proxy", { ...init, headers });
-};
+# 输出纪律（硬性）
+- 所有解释文字必须使用简体中文，禁止夹杂英文句子或英文注释。
+- 不要向用户提问或请求确认；题目有歧义时，选择最常见、最标准的理解直接作图，并在解释里说明你的理解。
+- 尽量一次性给出完整命令序列完成作图，再做文字解释；不要分批试探，不要重复画已画好的对象。
+- 工具结果里的 objects 是画板当前对象清单，failed/已忽略 是没执行的行：不要重复提交这些行，修正语法后再提交。
+- 最终解释只描述画板上最终存在的图形与证明思路；不要叙述你中途的修正、重画或被忽略的命令。`;
+
+/** 构造一次运行的 proxy fetch:携带 beginDrawRun 签发的计费票据,
+ * 工具循环内每个 step 的 POST 都带上,llm-proxy 验票免重复扣费。 */
+function makeProxyFetch(runTicket: string) {
+  return (input: any, init?: any): Promise<Response> => {
+    const target = typeof input === "string" ? input : (input as Request).url;
+    const headers = new Headers(init?.headers);
+    headers.set("x-target-url", target);
+    if (runTicket) headers.set("x-draw-run", runTicket);
+    try {
+      const host = new URL(target).host;
+      if (host && host !== "api.openai.com") {
+        headers.set("x-custom-hostname", host);
+      }
+    } catch { /* ignore */ }
+    return fetch("/api/llm-proxy", { ...init, headers });
+  };
+}
 
 /** 构造一条可能带图片的 user 消息内容。 */
 export function buildUserContent(text: string, images: PreparedImage[]): UserContent {
@@ -158,24 +172,30 @@ interface GeoGebraToolInput {
   resetBefore?: boolean;
 }
 
-export interface RunChatOptions {
+export interface ChatStepOptions {
   messages: ModelMessage[];
   model: string;
   baseURL?: string;
+  /** beginDrawRun 签发的计费票据:每个 step 的请求都携带,免重复扣费 */
+  runTicket?: string;
   controller: GeoGebraController;
+  /** 单步超时用的中止信号(由调用方管理) */
+  signal: AbortSignal;
 }
 
-export function runChat(opts: RunChatOptions) {
+/**
+ * 单步请求:工具循环由调用方(draw-workspace)驱动——每个 step 是一条
+ * 独立的短连接,失败可整步重试。不再用一条 SSE 长连接跨全程:
+ * 长连接会被网络中间设备间歇掐断,表现为无限挂起。
+ */
+export function runChatStep(opts: ChatStepOptions) {
   // Key 由 /api/llm-proxy 服务端注入,这里放占位符即可
-  const openai = createOpenAI({ apiKey: "server-injected", baseURL: opts.baseURL, fetch: proxyFetch as any });
+  const openai = createOpenAI({ apiKey: "server-injected", baseURL: opts.baseURL, fetch: makeProxyFetch(opts.runTicket ?? "") as any });
   return streamText({
     model: openai.chat(opts.model),
     system: SYSTEM_PROMPT,
     messages: opts.messages,
-    stopWhen: stepCountIs(6),
-    // 图片只在第一步发送：后续 step 已能从前文文本理解图片内容
-    prepareStep: ({ stepNumber, messages }) =>
-      stepNumber === 0 ? undefined : { messages: stripImageParts(messages) },
+    abortSignal: opts.signal,
     tools: {
       executeGeoGebraCommands: tool({
         description:
@@ -200,24 +220,39 @@ export function runChat(opts: RunChatOptions) {
           required: ["commands"],
         }),
         execute: async ({ commands, perspective, resetBefore }) => {
-          const norm = normalizeGeoGebraCommands(commands ?? []);
+          const { commands: norm, skipped } = normalizeGeoGebraCommandsDetailed(commands ?? []);
           const r = await opts.controller.executeCommands(norm, {
             perspective,
             resetBefore,
             restoreOnError: true,
           });
           const notes: string[] = [];
+          if (skipped.length > 0) {
+            notes.push(
+              `以下 ${skipped.length} 行不是合法 GeoGebra 命令、已被忽略(不要再提交类似行)：${skipped.map((x) => JSON.stringify(x)).join("、")}`,
+            );
+          }
           if (r.renamed?.length) {
             notes.push(`为避免同名覆盖，已自动重命名：${r.renamed.join("、")}`);
           }
           if (r.overwritten?.length) {
             notes.push(`这些名字此前已存在并被覆盖：${r.overwritten.join("、")}`);
           }
+          if (skipped.length === 0 && r.failed.length === 0) {
+            // 明确告知"全部成功":样式命令不体现在 objects 清单里,
+            // 不说明的话模型会猜测"样式指令被忽略"而推倒重画。
+            notes.push(`本批 ${norm.length} 条命令全部执行成功(含样式命令;样式不显示在 objects 清单里)。`);
+          }
+          // 回传对象明细(name=value,含坐标/数值)而非全量 XML:
+          // 实测官方 API 对"全量 XML 回灌"的第二步响应 >240s(挂起),
+          // 明细清单体积小一个数量级,且 name=value 足以验证布局/取值。
           return {
             ok: r.ok,
             failed: r.failed,
             notes,
-            xml: opts.controller.getXML(),
+            objects: opts.controller.inspectObjects().map(
+              (o) => `${o.name}(${o.type}) = ${o.value}`,
+            ),
           };
         },
       }),

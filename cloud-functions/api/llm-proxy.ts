@@ -4,6 +4,7 @@ import { createClient, type Client } from "@edgeone/makers-pg";
 import { json } from "./_shared/http";
 import { authFromRequest } from "./_shared/jwt";
 import { spendPoints, userBalance } from "./_shared/points";
+import { verifyRunTicket } from "./_shared/draw-run";
 
 function pg(env: Record<string, unknown>): Client {
 	return createClient(String(env.PG_URL), String(env.PG_SECRET_KEY));
@@ -89,13 +90,21 @@ export async function onRequestPost(context: {
 
 	const cost = Number(env.DRAW_COST ?? "10");
 
-	// ── 余额预检(真正的扣费在上游成功响应后才执行,避免上游报错白扣积分) ──
-	const preBalance = await userBalance(env, user.sub);
-	if (preBalance < cost) {
-		return json(
-			{ error: `积分不足:本次作图需要 ${cost} 积分,当前余额 ${preBalance}。每日登录可领取积分。`, code: "insufficient_points" },
-			402,
-		);
+	// ── 计费票据(一次发送只扣一次):工具循环内各 step 带 x-draw-run,验票免扣 ──
+	const runTicket = pick(context.request.headers, "x-draw-run");
+	const ticketValid = runTicket
+		? await verifyRunTicket(String(env.JWT_SECRET ?? ""), runTicket, user.sub)
+		: false;
+
+	// ── 余额预检(无票据时;真正的扣费在上游成功响应后才执行,避免上游报错白扣积分) ──
+	if (!ticketValid) {
+		const preBalance = await userBalance(env, user.sub);
+		if (preBalance < cost) {
+			return json(
+				{ error: `积分不足:本次作图需要 ${cost} 积分,当前余额 ${preBalance}。每日登录可领取积分。`, code: "insufficient_points" },
+				402,
+			);
+		}
 	}
 
 	// ── 目标校验 ──
@@ -171,21 +180,29 @@ export async function onRequestPost(context: {
 		);
 	}
 
-	// ── 积分扣费(原子 RPC,上游已接受请求才扣) ──
+	// ── 积分扣费:持有效票据则已由 /api/draw-run 扣过,不再扣;否则上游成功后扣一次 ──
 	let balanceAfter: number;
-	try {
-		const r = await spendPoints(env, user.sub, cost);
-		if (!r.ok) {
-			return json(
-				{ error: `积分不足:本次作图需要 ${cost} 积分,当前余额 ${r.balance}。每日登录可领取积分。`, code: "insufficient_points" },
-				402,
-			);
+	if (ticketValid) {
+		try {
+			balanceAfter = await userBalance(env, user.sub);
+		} catch {
+			balanceAfter = -1;
 		}
-		balanceAfter = r.balance;
-	} catch (e) {
-		// 积分记账故障不阻断作图
-		console.error("spend points failed:", e);
-		balanceAfter = -1;
+	} else {
+		try {
+			const r = await spendPoints(env, user.sub, cost);
+			if (!r.ok) {
+				return json(
+					{ error: `积分不足:本次作图需要 ${cost} 积分,当前余额 ${r.balance}。每日登录可领取积分。`, code: "insufficient_points" },
+					402,
+				);
+			}
+			balanceAfter = r.balance;
+		} catch (e) {
+			// 积分记账故障不阻断作图
+			console.error("spend points failed:", e);
+			balanceAfter = -1;
+		}
 	}
 
 	const resHeaders = new Headers();

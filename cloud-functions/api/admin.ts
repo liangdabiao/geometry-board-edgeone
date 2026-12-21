@@ -63,6 +63,12 @@ export async function onRequestGet(context: {
 		for (const o of (oauth.data as Array<{ user_id: string; provider: string }> | null) ?? []) {
 			if (!providerMap.has(o.user_id)) providerMap.set(o.user_id, o.provider);
 		}
+		// 每用户余额(流水求和,一次 RPC 汇总)
+		const balRpc = await db.rpc("user_balances");
+		const balanceMap = new Map<string, number>();
+		for (const b of (balRpc.data as Array<{ user_id: string; balance: number }> | null) ?? []) {
+			balanceMap.set(b.user_id, b.balance);
+		}
 		return json({
 			users: users.map((u) => ({
 				id: u.id,
@@ -72,16 +78,22 @@ export async function onRequestGet(context: {
 				hasPassword: Boolean(u.password_hash),
 				provider: providerMap.get(String(u.id)) ?? (u.password_hash ? "email" : ""),
 				todayDraws: drawMap.get(String(u.id)) ?? 0,
+				balance: balanceMap.get(String(u.id)) ?? 0,
 			})),
 		});
 	}
 
 	if (action === "ledger") {
+		const sp = new URL(context.request.url).searchParams;
+		const page = Math.max(1, Number.parseInt(sp.get("page") ?? "1", 10) || 1);
+		const pageSize = 30;
 		const rows = await db
 			.from("points_ledger")
 			.select("id, user_id, amount, reason, description, created_at")
 			.order("id", { ascending: false })
-			.limit(50);
+			.range((page - 1) * pageSize, page * pageSize - 1);
+		const countRpc = await db.rpc("ledger_count");
+		const total = Number((countRpc.data as number[] | null)?.[0] ?? 0);
 		const users = await db.from("users").select("id, name, email");
 		const um = new Map(
 			((users.data as Array<{ id: string; name: string | null; email: string | null }> | null) ?? []).map(
@@ -89,6 +101,9 @@ export async function onRequestGet(context: {
 			),
 		);
 		return json({
+			page,
+			pageSize,
+			total,
 			ledger:
 				((rows.data as Array<Record<string, unknown>> | null) ?? []).map((r) => ({
 					...r,

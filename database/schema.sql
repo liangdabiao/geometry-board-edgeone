@@ -131,3 +131,15 @@ BEGIN
   RETURN jsonb_build_object('draws', v_draws, 'activeUsers', v_active);
 END;
 $$ LANGUAGE plpgsql;
+
+-- 管理后台:每用户余额汇总(供用户列表展示)
+CREATE OR REPLACE FUNCTION user_balances()
+RETURNS TABLE(user_id uuid, balance int) AS $$
+  SELECT user_id, sum(amount)::int FROM points_ledger GROUP BY user_id;
+$$ LANGUAGE sql;
+
+-- 管理后台:流水分页总数
+CREATE OR REPLACE FUNCTION ledger_count()
+RETURNS int AS $$
+  SELECT count(*)::int FROM points_ledger;
+$$ LANGUAGE sql;
