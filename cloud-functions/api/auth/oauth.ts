@@ -20,8 +20,17 @@ function redirect(url: string, extraHeaders?: Record<string, string>): Response 
 }
 
 function originOf(request: Request): string {
-	const proto = request.headers.get("x-forwarded-proto") ?? "https";
-	const host = request.headers.get("host") ?? "";
+	// EdgeOne 云函数里 host 头会被改写成内部域名(pages-pro-*.qcloudteo.com),
+	// 真实访问域名在 eo-pages-host 头里;只有本地/其他平台才回退 host。
+	const proto =
+		request.headers.get("x-forwarded-proto") ??
+		request.headers.get("x-scf-request-proto") ??
+		"https";
+	const host =
+		request.headers.get("eo-pages-host") ??
+		request.headers.get("x-forwarded-host") ??
+		request.headers.get("host") ??
+		"";
 	return `${proto}://${host}`;
 }
 
