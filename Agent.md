@@ -150,7 +150,7 @@ makers db sql makers-xxxx -f database/schema.sql
 
 ## 上线记录(2026-12-21 EdgeOne SaaS 版)
 
-- **线上**:https://geogebra-webchat.liangdabiao.com(项目 `geogebra-webchat` / `makers-mftltnphgbzi`),部署 `dpnygrdsttmt`(之前:`dp1w9314sdss` 官方 key / `dporwkcvmtaf` / `dpu9fh5wcng6` 首版)。此前线上是原版 Geogebra-WebChat,本次已切换为 SaaS 版。
+- **线上**:https://geogebra-webchat.liangdabiao.com(项目 `geogebra-webchat` / `makers-mftltnphgbzi`),部署 `dpnhtmho7kb3`(之前:`dpnygrdsttmt` OAuth / `dp1w9314sdss` 官方 key / `dporwkcvmtaf` / `dpu9fh5wcng6` 首版)。此前线上是原版 Geogebra-WebChat,本次已切换为 SaaS 版。
 - **数据库**:`geometry_board`(`makers-0va6zz3u`,ap-guangzhou,免费档 2 库/100MB),绑定别名 `PG`,绑定后运行时自动注入 `PG_URL` / `PG_SECRET_KEY` / `PG_PUBLISHABLE_KEY`。
 - **⚠️ 管理端 SQL 过滤器(实测)**:`makers db sql`(ExecuteDatabaseStatement)前面的过滤器会对部分 SQL 返回 **HTTP 566**(不是 PG 报错),包括:`coalesce(...)`、`CASE WHEN`、聚合 + `INTO`、带子查询的 `json_build_object`、函数体内直接写 `INSERT INTO`、**以及注释里出现这些词本身**。
   - `database/schema.sql` 已按可执行写法改写(聚合/INSERT 放进单行 `EXECUTE '...' USING ...`;NULL 兜底用 `IF b IS NULL THEN b := 0`;统计用 `jsonb_build_object` 拼变量;注释不写被拦词)。**改 schema.sql 后必须整文件跑一遍 `makers db sql makers-0va6zz3u -f database/schema.sql` 验证。**
@@ -159,7 +159,7 @@ makers db sql makers-xxxx -f database/schema.sql
 - **积分扣费**:`llm-proxy` 先查余额,上游返回成功后才扣 10 积分(上一版是请求前扣,导致上游 402/报错也扣分,已修)。
 - **public-stats**:云函数里改用 `PG_SECRET_KEY`(Publishable Key 对应角色没有 public schema 权限,会返回 null)。
 - **邮件**:`MAIL_PROVIDER=resend`、`MAIL_FROM=no-reply@348349.xyz`、`MAIL_FROM_NAME` 未设 → 默认「348349 AI 助手」,key 与 cf-stack 同一把,实测 reset-request 发送成功。
-- **注册验证码开关**:项目 env 里**没有** `REQUIRE_EMAIL_VERIFICATION`,当前=关闭(注册即验证并直接登录)。开启需新增该环境变量= `true`(EdgeOne 环境变量增删先问用户)。
+- **注册验证码开关**:2026-12-21 用户确认开启 → 项目 env 已设 `REQUIRE_EMAIL_VERIFICATION=true`(两步注册:表单 → 邮箱验证码 → 登录;未验证邮箱登录被 login.ts 拦截;`/api/auth/resend` purpose=register 实测 200 且写入 verification_codes)。
 - **OAuth**:GitHub + Google 均已配置(`GITHUB_CLIENT_ID/SECRET`、`GOOGLE_CLIENT_ID/SECRET`,Google 复用 cf-stack 同一客户端)。**EdgeOne 云函数里 `host` 头会被改写成内部域名 `pages-pro-*.qcloudteo.com`,真实域名在 `eo-pages-host` 头** → `oauth.ts` 的 `originOf()` 已改为优先取 `eo-pages-host`(否则 OAuth redirect_uri 会变成内部域名,Google 报 redirect_uri_mismatch)。回调地址(服务商后台需登记):`https://geogebra-webchat.liangdabiao.com/api/auth/oauth?provider=google` 与 `...?provider=github`。登录卡按 `googleEnabled`/`githubEnabled` 条件渲染,`/api/config` 返回两个 true。
 - **模型网关额度**:EdgeOne Makers 网关免费额度已耗尽(上游 402),已按用户要求切到官方 DeepSeek key,不再依赖网关额度(保留 `MAKERS_MODELS_KEY` 仅作无官方 key 时兜底)。
 
