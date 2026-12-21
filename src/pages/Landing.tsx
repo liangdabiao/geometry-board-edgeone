@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import {
+	ArrowUpRight,
 	Bot,
 	FileDown,
 	Globe,
 	Image as ImageIcon,
+	Mail,
+	MessageCircle,
 	MessageSquare,
 	MemoryStick,
 	ShieldCheck,
@@ -140,6 +143,56 @@ export function LandingPage() {
 						))}
 					</div>
 				</section>
+
+				<section id="contact" className="border-t border-border/60 bg-muted/40">
+					<div className="mx-auto max-w-6xl px-4 py-24">
+						<div className="mx-auto max-w-2xl text-center">
+							<h2 className="text-3xl font-bold tracking-tight">联系我们</h2>
+							<p className="mt-3 text-muted-foreground">
+								使用问题、合作洽谈、功能建议,欢迎随时联系。
+							</p>
+						</div>
+						<div className="mx-auto mt-10 max-w-2xl rounded-xl border border-border/60 bg-card p-8">
+							<p className="text-sm leading-relaxed text-muted-foreground">
+								本人梁工精心打造的开源 AI 工具与 Agent 覆盖 AI 视频生成、智能数据分析、电商优化、教育工具、GEO 搜索优化、Remotion 动画、HTML 加密、自动化客服等十余个领域，让 AI 技术真正赋能您的创意表达与工作效率提升。
+							</p>
+							<div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+								<a
+									href="mailto:497070928@qq.com"
+									className="group flex items-center gap-3 rounded-lg border border-border/60 bg-background p-4 transition-colors hover:border-violet-500/40"
+								>
+									<span className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-300">
+										<Mail className="h-4 w-4" />
+									</span>
+									<span className="min-w-0">
+										<span className="block text-xs text-muted-foreground">邮箱</span>
+										<span className="block truncate text-sm font-medium">497070928@qq.com</span>
+									</span>
+								</a>
+								<div className="flex items-center gap-3 rounded-lg border border-border/60 bg-background p-4">
+									<span className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-300">
+										<MessageCircle className="h-4 w-4" />
+									</span>
+									<span className="min-w-0">
+										<span className="block text-xs text-muted-foreground">微信</span>
+										<span className="block truncate text-sm font-medium">nobodyhealme</span>
+									</span>
+								</div>
+							</div>
+							<div className="mt-6 text-center">
+								<a
+									href="https://agents.liangdabiao.com/"
+									target="_blank"
+									rel="noopener noreferrer"
+									className="inline-flex h-10 items-center justify-center gap-1.5 rounded-md border border-input bg-background px-8 text-sm font-medium shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground"
+								>
+									了解更多开源 AI 工具与 Agent
+									<ArrowUpRight className="h-4 w-4" />
+								</a>
+							</div>
+						</div>
+					</div>
+				</section>
 			</main>
 
 			<footer className="border-t border-border/60 py-8">
@@ -148,6 +201,9 @@ export function LandingPage() {
 					<div className="flex gap-4">
 						<a href="#/draw" className="transition-colors hover:text-foreground">
 							开始作图
+						</a>
+						<a href="#/#contact" className="transition-colors hover:text-foreground">
+							联系我们
 						</a>
 						<a href="#/settings" className="transition-colors hover:text-foreground">
 							设置
